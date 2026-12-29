@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DinHisab — Daily Accounting</title>
+<meta name="description" content="DinHisab: log daily income and expenses in taka in seconds, see your daily total and budget, and close the day. Free, no account, data stays on your device.">
+<style>
+  :root{--bg:#f6f3ec;--card:#fff;--ink:#1c2b21;--muted:#6b7a6e;--green:#1e7a4c;--red:#c0392b;--line:#e5e0d3;--accent:#f2b705}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:#173d27;color:#fff;padding:28px 20px;text-align:center}
+  header h1{margin:0;font-size:32px} header p{margin:8px 0 0;opacity:.9}
+  main{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+  .row{display:flex;gap:12px;flex-wrap:wrap} .row>*{flex:1;min-width:140px}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input,select,button{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff}
+  button{background:var(--green);color:#fff;border:0;cursor:pointer;font-weight:700}
+  button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line);font-weight:600}
+  .totals{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;text-align:center}
+  .totals b{display:block;font-size:22px;margin-top:4px}
+  .in b{color:var(--green)} .out b{color:var(--red)}
+  .bar{height:10px;background:#eee;border-radius:99px;overflow:hidden;margin-top:10px}
+  .bar i{display:block;height:100%;background:var(--green)}
+  .item{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+  .item small{color:var(--muted);display:block} .item .amt{font-weight:700;white-space:nowrap}
+  .exp{color:var(--red)} .inc{color:var(--green)}
+  .del{background:none;border:0;color:var(--muted);width:auto;padding:4px 8px;cursor:pointer}
+  footer{color:var(--muted);text-align:center;font-size:13px}
+  @media(max-width:520px){.totals b{font-size:18px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>DinHisab</h1>
+  <p>Daily accounting in taka — log it in seconds, close the day knowing where it went.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="row">
+      <div><label for="date">Date</label><input type="date" id="date"></div>
+      <div><label for="budget">Daily budget (৳)</label><input type="number" id="budget" min="0" placeholder="e.g. 1000"></div>
+    </div>
+    <div class="totals" style="margin-top:16px">
+      <div class="in"><span>Income today</span><b id="tIn">৳0</b></div>
+      <div class="out"><span>Spent today</span><b id="tOut">৳0</b></div>
+      <div><span>Left today</span><b id="tLeft">৳0</b></div>
+    </div>
+    <div class="bar"><i id="bar" style="width:0%"></i></div>
+    <small id="budgetNote" style="color:var(--muted)">Set a daily budget to track it here.</small>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:0 0 6px">Add income or expense</h2>
+    <div class="row">
+      <div><label for="type">Type</label><select id="type"><option value="expense">Expense</option><option value="income">Income</option></select></div>
+      <div><label for="amount">Amount (৳)</label><input type="number" id="amount" min="0" step="1" placeholder="e.g. 430"></div>
+    </div>
+    <label for="cat">Category</label>
+    <select id="cat"></select>
+    <label for="note">Note</label>
+    <input id="note" placeholder="e.g. Tasty Treat, groceries, rickshaw">
+    <div style="margin-top:14px"><button id="add">Add entry</button></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:0">Today's entries</h2>
+    <div id="list"><p style="color:var(--muted)">Nothing logged yet today.</p></div>
+    <div class="row" style="margin-top:14px">
+      <button class="ghost" id="closeDay">Evening day-close summary</button>
+      <button class="ghost" id="exportCsv">Export CSV</button>
+    </div>
+    <div id="close" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:0 0 6px">This month</h2>
+    <p style="margin:0;color:var(--muted)">Income <b id="mIn" style="color:var(--green)">৳0</b> · Spent <b id="mOut" style="color:var(--red)">৳0</b> · Balance <b id="mBal">৳0</b></p>
+  </section>
+  <footer>DinHisab — free, no account, no server. Your entries are saved only in this browser (localStorage).</footer>
+</main>
+<script>
+const CATS={income:["Salary","Business / Freelance","Investment Return","Others"],expense:["Groceries & Food","Shopping","Utilities & Bills","Housing & Rent","Healthcare","Transportation","Education","Entertainment","Family & Personal","Credit Card Settlement","Bank Transfer","Loan Repayment","Others"]};
+const $=id=>document.getElementById(id);
+const fmt=n=>"৳"+Number(n||0).toLocaleString("en-IN");
+const today=()=>new Date().toISOString().slice(0,10);
+let data=JSON.parse(localStorage.getItem("dinhisab")||"[]");
+let budget=Number(localStorage.getItem("dinhisab-budget")||0);
+$("date").value=today(); $("budget").value=budget||"";
+function save(){localStorage.setItem("dinhisab",JSON.stringify(data));localStorage.setItem("dinhisab-budget",$("budget").value||0);render();}
+function fillCats(){const t=$("type").value;$("cat").innerHTML=CATS[t].map(c=>`<option>${c}</option>`).join("");}
+$("type").onchange=fillCats; fillCats();
+$("budget").onchange=save;
+$("add").onclick=()=>{
+  const a=Number($("amount").value); if(!a||a<=0){alert("Enter an amount.");return;}
+  data.push({id:Date.now(),date:$("date").value||today(),type:$("type").value,amount:a,cat:$("cat").value,note:$("note").value.trim()});
+  $("amount").value="";$("note").value="";save();
+};
+function render(){
+  const d=$("date").value||today();
+  const day=data.filter(x=>x.date===d);
+  const inc=day.filter(x=>x.type==="income").reduce((s,x)=>s+x.amount,0);
+  const out=day.filter(x=>x.type==="expense").reduce((s,x)=>s+x.amount,0);
+  budget=Number($("budget").value||0);
+  $("tIn").textContent=fmt(inc); $("tOut").textContent=fmt(out); $("tLeft").textContent=fmt(budget-out);
+  $("bar").style.width=budget?Math.min(100,out/budget*100)+"%":"0%";
+  $("budgetNote").textContent=budget?`Spent ${fmt(out)} of your ${fmt(budget)} daily budget.`:"Set a daily budget to track it here.";
+  $("list").innerHTML=day.length?day.slice().reverse().map(x=>`<div class="item"><div><b>${x.cat}</b><small>${x.note||"—"} · ${x.date}</small></div><span class="amt ${x.type==="expense"?"exp":"inc"}">${x.type==="expense"?"−":"+"}${fmt(x.amount)}</span><button class="del" data-id="${x.id}" aria-label="Delete">✕</button></div>`).join(""):`<p style="color:var(--muted)">Nothing logged yet today.</p>`;
+  document.querySelectorAll(".del").forEach(b=>b.onclick=()=>{data=data.filter(x=>x.id!=b.dataset.id);save();});
+  const m=data.filter(x=>x.date.startsWith(d.slice(0,7)));
+  const mi=m.filter(x=>x.type==="income").reduce((s,x)=>s+x.amount,0);
+  const mo=m.filter(x=>x.type==="expense").reduce((s,x)=>s+x.amount,0);
+  $("mIn").textContent=fmt(mi); $("mOut").textContent=fmt(mo); $("mBal").textContent=fmt(mi-mo);
+}
+$("date").onchange=render;
+$("closeDay").onclick=()=>{
+  const d=$("date").value||today(); const day=data.filter(x=>x.date===d);
+  const inc=day.filter(x=>x.type==="income").reduce((s,x)=>s+x.amount,0);
+  const out=day.filter(x=>x.type==="expense").reduce((s,x)=>s+x.amount,0);
+  const by={}; day.filter(x=>x.type==="expense").forEach(x=>by[x.cat]=(by[x.cat]||0)+x.amount);
+  const top=Object.entries(by).sort((a,b)=>b[1]-a[1])[0];
+  $("close").innerHTML=`<div style="background:#f6f3ec;border-radius:10px;padding:14px"><b>Day close — ${d}</b><br>Income ${fmt(inc)} · Spent ${fmt(out)} · Net ${fmt(inc-out)}${top?`<br>Biggest category: ${top[0]} — ${fmt(top[1])}`:""}${budget?`<br>Budget ${fmt(budget)} — ${out<=budget?"within budget ✓":"over budget by "+fmt(out-budget)}`:""}</div>`;
+};
+$("exportCsv").onclick=()=>{
+  const rows=[["date","type","category","note","amount (BDT)"]].concat(data.map(x=>[x.date,x.type,x.cat, x.note, x.amount]));
+  const csv=rows.map(r=>r.map(v=>`"${String(v).replaceAll('"','""')}"`).join(",")).join("\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download="dinhisab.csv"; a.click();
+};
+render();
+</script>
+</body>
+</html>
